@@ -14,14 +14,6 @@
       }
     ]
   },
-  "migrations": [
-    {
-      "tag": "v1",
-      "new_sqlite_classes": [
-        "KaraokeRoom"
-      ]
-    }
-  ],
   "ratelimits": [
     {
       "name": "SEARCH_LIMIT",
@@ -31,5 +23,11 @@
         "period": 60
       }
     }
-  ]
+  ],
+  "exports": {
+    "KaraokeRoom": {
+      "type": "durable-object",
+      "storage": "sqlite"
+    }
+  }
 }
