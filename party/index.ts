@@ -111,8 +111,6 @@ export default class Server implements Party.Server {
 	async onMessage(message: string, _sender: Party.Connection) {
 		if (!this.karaokeParty) return;
 
-		console.log("Received message:", message);
-
 		const result = Message.safeParse(JSON.parse(message));
 
 		if (!result.success) {
@@ -157,7 +155,7 @@ export default class Server implements Party.Server {
 
 			case "remove-video": {
 				const index = this.karaokeParty.playlist.findIndex(
-					(video) => video.id === data.id,
+					(video) => video.id === data.id && !video.playedAt,
 				);
 
 				if (index !== -1) {

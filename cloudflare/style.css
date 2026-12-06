@@ -1,0 +1,14 @@
+body { font-family: system-ui, sans-serif; }
+.start-screen { min-height: 100dvh; display:grid; place-items:center; padding: 1.2rem; }
+.start-card { width: min(100%, 30rem); padding: clamp(1.25rem, 5vw, 2.4rem); border-radius: 1.2rem; background: #210f29; color: white; }
+.start-logo { width: min(100%, 19rem); margin: 0 auto 1rem; }
+.start-card h1 { font-size: clamp(1.65rem, 5vw, 2.25rem); font-weight: 750; line-height: 1.1; }
+.start-card p { margin: .75rem 0; }
+.start-card form, .song-picker form { display:grid; gap:.75rem; margin:1.2rem 0; }
+.start-card label, .song-picker label { display:grid; gap:.35rem; font-weight:600; }
+.start-card a, .song-picker a, .source-link { text-decoration: underline; text-underline-offset: .18em; }
+.song-picker { background:#220c2cf0; color:white; padding:1rem; border-radius:.7rem; }
+.song-picker form { margin:0; }
+.song-picker article { margin-top:1rem; display:grid; gap:.45rem; }
+.song-picker article img { width:100%; max-height:9rem; object-fit:cover; border-radius:.35rem; }
+.source-link { display:block; font-size:.8rem; text-align:center; background:#210f29; color:white; padding:.45rem; }

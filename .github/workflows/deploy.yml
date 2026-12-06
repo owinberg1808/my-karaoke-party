@@ -1,28 +1,35 @@
-name: Deploy
+name: Check karaoke app
 
 on:
   push:
-    branches:
-      - main
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
 
 jobs:
-  deploy:
+  check:
     runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: cloudflare
     steps:
       - uses: actions/checkout@v4
-        with:
-          fetch-depth: 0
-
       - uses: actions/setup-node@v4
         with:
-          node-version: 20
-
-      - uses: pnpm/action-setup@v4
-        with:
-          version: 8
-          run_install: true
-
-      - run: pnpm dlx partykit deploy
-        env:
-          PARTYKIT_TOKEN: ${{ secrets.PARTYKIT_TOKEN }}
-          PARTYKIT_LOGIN: ${{ secrets.PARTYKIT_LOGIN  }}
+          node-version: 22
+          cache: npm
+          cache-dependency-path: cloudflare/package-lock.json
+      - run: npm ci
+      - run: npm run build
+      - name: Test a host and a guest
+        run: |
+          npx --yes wrangler@4 dev --local --port 8787 > /tmp/karaoke-dev.log 2>&1 &
+          worker=$!
+          trap 'kill "$worker" 2>/dev/null || true' EXIT
+          for i in {1..90}; do
+            if curl -fsS http://127.0.0.1:8787/ -o /dev/null; then break; fi
+            sleep 2
+          done
+          npm run smoke -- http://127.0.0.1:8787 || { cat /tmp/karaoke-dev.log; exit 1; }
