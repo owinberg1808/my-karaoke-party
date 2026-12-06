@@ -7,12 +7,13 @@ type CatalogSong = {
   tags: string[];
   query?: string;
   alias?: string;
+  billboard90sRank?: number;
 };
 
-type Catalog = { popular: CatalogSong[]; local: CatalogSong[] };
+type Catalog = { popular: CatalogSong[]; local: CatalogSong[]; billboard90s?: CatalogSong[] };
 type Props = { term: string; onPick: (query: string) => void; onBrowse: () => void };
 const categories = [
-  ["popular", "Populärt"], ["disney", "Disney"], ["musical", "Musikal"], ["rock", "Rock"],
+  ["popular", "Populärt"], ["billboard90s", "Billboard 90-tal"], ["xmas", "xmas"], ["disney", "Disney"], ["musical", "Musikal"], ["rock", "Rock"],
   ["pop", "Pop"], ["schlager", "Schlager"], ["swedish", "Svenska hits"], ["duets", "Duetter"],
   ["singalong", "Alla kan refrängen"], ["country", "Country"], ["dance", "Disco & dans"],
 ] as const;
@@ -31,8 +32,13 @@ function loadCatalog() {
 
 function categorySongs(catalog: Catalog, category: string) {
   if (category === "popular") return catalog.popular;
+  const chartSongs = [...catalog.popular, ...(catalog.billboard90s ?? [])];
+  if (category === "billboard90s") {
+    return [...chartSongs, ...catalog.local].filter(song => song.billboard90sRank !== undefined)
+      .sort((a, b) => a.billboard90sRank! - b.billboard90sRank!);
+  }
   const local = catalog.local.filter(song => song.tags.includes(category));
-  const chart = catalog.popular.filter(song => song.tags.includes(category));
+  const chart = chartSongs.filter(song => song.tags.includes(category));
   if (category === "disney") {
     const versions: CatalogSong[] = [];
     for (let i = 0; i < Math.max(local.length, chart.length); i++) {
@@ -50,7 +56,7 @@ function normalize(text: string) {
 
 function matches(catalog: Catalog, term: string) {
   const words = normalize(term).split(/\s+/);
-  const songs = [...catalog.local, ...catalog.popular];
+  const songs = [...catalog.local, ...catalog.popular, ...(catalog.billboard90s ?? [])];
   const scored = songs.map(song => {
     const title = normalize(song.title);
     const artist = normalize(song.artist);
