@@ -12,10 +12,14 @@ import { Button } from "./ui/ui/button";
 import { MicVocal, SkipForward, Youtube } from "lucide-react";
 import { Spinner } from "./ui/ui/spinner";
 
+import type { PlaybackSnapshot } from "~/utils/room-playback";
+
 export type PlaybackControl = {
   videoId: string;
   label: "Spela" | "Pausa" | "Spela i YouTube";
   activate: () => void;
+  snapshot: () => PlaybackSnapshot;
+  remote?: (action: "play" | "pause") => void;
 };
 
 type Props = {
@@ -56,18 +60,25 @@ export function Player({
     if (showOpenInYouTubeButton || offerExternal) {
       onControlChange({
         videoId: video.id, label: "Spela i YouTube",
+        snapshot: () => ({ videoId: video.id, status: "unavailable", position: 0 }),
         activate: () => { window.open(watchUrl, "_blank", "noopener"); },
       });
     } else if (isReady && player) {
+      const remote = (action: "play" | "pause") => {
+        if (action === "pause") player.pauseVideo();
+        else {
+          player.playVideo();
+          setStartRequested(true);
+        }
+      };
       onControlChange({
         videoId: video.id, label: isPlaying ? "Pausa" : "Spela",
-        activate: () => {
-          // The remote's OK/click event supplies the user gesture.
-          if (isPlaying) player.pauseVideo();
-          else {
-            player.playVideo();
-            setStartRequested(true);
-          }
+        activate: () => remote(isPlaying ? "pause" : "play"),
+        remote,
+        snapshot: () => {
+          const state = player.getPlayerState();
+          return { videoId: video.id, position: player.getCurrentTime() || 0,
+            status: state === 1 ? "playing" : state === 3 ? "buffering" : "paused" };
         },
       });
     }

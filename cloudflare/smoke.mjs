@@ -7,6 +7,7 @@ const sockets = [];
 async function connect(room, cookie, view) {
   const url = new URL("/party/" + room, base);
   if (view) url.searchParams.set("view", view);
+  if (view === "player") url.searchParams.set("mobileModes", "1");
   url.protocol = base.protocol === "https:" ? "wss:" : "ws:";
   const socket = new WebSocket(url, {origin:base.origin, headers:cookie ? {Cookie:cookie} : {}});
   const messages = [];
@@ -48,7 +49,7 @@ try {
   }
   const guestCookie = async () => (await fetch(url)).headers.get("set-cookie").split(";")[0];
   const browser = await guestCookie();
-  const host = await connect(hash, cookie);
+  const host = await connect(hash, cookie, "player");
   const namesAre = (...names) => m => m.type === "participants" && JSON.stringify(m.names) === JSON.stringify(names);
   await waitFor(host, namesAre("Host"));
   const join = async (browserCookie, name) => {
@@ -117,6 +118,47 @@ try {
   const legacy = await connect(hash);
   legacy.socket.send(JSON.stringify({...add,id:"12345678901",singerName:"Äldre gäst"}));
   await waitFor(host, m => Array.isArray(m) && m.some(s => s.singerName === "Äldre gäst"));
+  const send = (client, command) => client.socket.send(JSON.stringify(command));
+  const setControl = enabled => send(host, {type:"set-guest-control",enabled});
+  const permission = allowed => m => m.type === "room-modes" && m.allowed === allowed && m.hostOnline;
+  const activeSong = async () => (await state({})).state.playlist.find(v => !v.playedAt)?.id;
+  const videoId = await activeSong();
+  const remote = (action, extra = {}) => send(reconnected, {type:"guest-command", action, videoId, ...extra});
+  await waitFor(reconnected, permission(false));
+  reconnected.messages.length = 0;
+  send(reconnected, {type:"set-guest-control",enabled:true});
+  remote("next");
+  await waitFor(reconnected, permission(false));
+  assert.equal(await activeSong(), videoId);
+  setControl(true);
+  await waitFor(reconnected, permission(true));
+  const listener = await join(await guestCookie(), "Lyssnare");
+  await waitFor(listener, permission(true));
+  send(host, {type:"host-playback",videoId,status:"playing",position:35});
+  await waitFor(listener, m => m.playback?.videoId === videoId && m.playback.status === "playing" && m.playback.position >= 35);
+  const late = await join(await guestCookie(), "Sen lyssnare");
+  await waitFor(late, m => m.playback?.videoId === videoId && m.playback.position >= 35);
+  for (const action of ["play","pause"]) {
+    remote(action);
+    await waitFor(host, m => m.type === "guest-transport" && m.action === action && m.videoId === videoId);
+  }
+  remote("fair", {enabled:false});
+  await waitFor(listener, m => m.type==="settings" && m.settings.orderByFairness===false);
+  remote("next", {videoId:id}); // A stale skip must never advance a different song.
+  reconnected.messages.length = 0;
+  setControl(false);
+  await waitFor(reconnected, permission(false));
+  assert.equal(await activeSong(), videoId);
+  reconnected.messages.length = host.messages.length = 0;
+  remote("play");
+  await waitFor(reconnected, permission(false));
+  assert.ok(!host.messages.some(m => m.type === "guest-transport"));
+  reconnected.messages.length = 0;
+  setControl(true);
+  await waitFor(reconnected, permission(true));
+  remote("next");
+  await waitFor(listener, m => Array.isArray(m) && m.some(song => song.id === videoId && song.playedAt));
+  console.log("PASS: host-only guest control switch, default off, live revocation, play/pause, Fair, current-song skip and late listener position.");
   console.log("PASS: live attendance, duplicate tabs, duplicate names, leave/reconnect, attribution and old clients.");
   console.log("PASS: host and guest roles, three screens, guest add, both live queues, host advance and reconnect.");
 } finally {

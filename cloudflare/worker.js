@@ -72,12 +72,54 @@ export class KaraokeRoom extends DurableObject {
     }
   }
 
+  playbackHost(leaving) {
+    // Only one screen receives transport commands if the host opens two tabs.
+    return this.ctx.getWebSockets("host").filter(ws => ws !== leaving && ws.readyState === WebSocket.OPEN && this.participant(ws).screenId)
+      .sort((a,b) => this.participant(a).screenId.localeCompare(this.participant(b).screenId))[0];
+  }
+
+  publishModes({ to, leaving } = {}) {
+    const host = this.playbackHost(leaving);
+    const snapshot = host && this.participant(host).playback;
+    const song = this.queue.karaokeParty?.playlist.find(v => !v.playedAt);
+    let playback = null;
+    if (snapshot && snapshot.videoId === song?.id) {
+      const elapsed = snapshot.status === "playing" ? Math.max(0, Date.now() - snapshot.at) / 1000 : 0;
+      playback = { videoId: snapshot.videoId, status: snapshot.status, position: snapshot.position + elapsed };
+    }
+    const message = JSON.stringify({ type: "room-modes", allowed: this.info?.guestControl === true, hostOnline: Boolean(host), playback });
+    for (const ws of to ? [to] : this.ctx.getWebSockets()) {
+      if (ws !== leaving && ws.readyState === WebSocket.OPEN) {
+        try { ws.send(message); } catch { /* socket closed during delivery */ }
+      }
+    }
+  }
+
+  async guestCommand(ws, data) {
+    const host = this.playbackHost();
+    if (!this.info.guestControl || !host || !this.participant(ws).name) {
+      this.publishModes({ to: ws });
+      return;
+    }
+    if (data.action === "fair" && typeof data.enabled === "boolean") {
+      await this.queue.onMessage(JSON.stringify({ type: "set-fair-queue", enabled: data.enabled }), ws);
+      return;
+    }
+    const song = this.queue.karaokeParty?.playlist.find(v => !v.playedAt);
+    if (!song || data.videoId !== song.id) return;
+    if (data.action === "next") {
+      await this.queue.onMessage(JSON.stringify({ type: "mark-as-played", id: song.id }), ws);
+    } else if (data.action === "play" || data.action === "pause") {
+      host.send(JSON.stringify({ type: "guest-transport", action: data.action, videoId: song.id }));
+    }
+  }
+
   webSocketClose(ws) {
-    try { ws.close(); } finally { this.broadcastParticipants(ws); }
+    try { ws.close(); } finally { this.broadcastParticipants(ws); if (this.participant(ws).screenId) this.publishModes({ leaving: ws }); }
   }
 
   webSocketError(ws) {
-    try { ws.close(1011, "Connection error"); } finally { this.broadcastParticipants(ws); }
+    try { ws.close(1011, "Connection error"); } finally { this.broadcastParticipants(ws); if (this.participant(ws).screenId) this.publishModes({ leaving: ws }); }
   }
 
   async fetch(request) {
@@ -104,6 +146,7 @@ export class KaraokeRoom extends DurableObject {
       this.ctx.acceptWebSocket(pair[1], [asHost ? "host" : "guest"]);
       pair[1].serializeAttachment({
         id: asHost ? "host" : (guestId ?? crypto.randomUUID()),
+        screenId: asHost && new URL(request.url).searchParams.get("mobileModes") === "1" ? Date.now() + "/" + crypto.randomUUID() : null,
         soundEnabled: asHost || Boolean(guestId),
         name: asHost ? "Host" : null,
         awaitingName: new URL(request.url).searchParams.get("view") === "guest",
@@ -112,6 +155,7 @@ export class KaraokeRoom extends DurableObject {
       pair[1].send(JSON.stringify({type:"settings",settings:this.queue.karaokeParty.settings}));
       if (asHost || guestId) pair[1].send(await this.queue.currentSoundStatus(this.participant(pair[1]).id));
       this.broadcastParticipants();
+      this.publishModes(asHost ? {} : { to: pair[1] });
       await this.ctx.storage.setAlarm(Date.now() + 30 * DAY);
       return new Response(null, {status:101, webSocket:pair[0]});
     }
@@ -127,6 +171,29 @@ export class KaraokeRoom extends DurableObject {
     try { data = JSON.parse(message); } catch { return; }
     if (!data || typeof data !== "object") return;
     const member = this.participant(ws);
+    if (data.type === "set-guest-control") {
+      if (member.id !== "host" || typeof data.enabled !== "boolean") return;
+      await this.ctx.blockConcurrencyWhile(async () => {
+        const info = { ...this.info, guestControl: data.enabled };
+        await this.ctx.storage.put("room", info);
+        this.info = info;
+        this.publishModes();
+      });
+      return;
+    }
+    if (data.type === "host-playback") {
+      if (member.id !== "host" || !member.screenId) return;
+      const song = this.queue.karaokeParty?.playlist.find(v => !v.playedAt);
+      if (!song || data.videoId !== song.id || !["playing","paused","buffering","unavailable"].includes(data.status) || !Number.isFinite(data.position) || data.position < 0) return;
+      ws.serializeAttachment({ ...member, playback: { videoId: song.id, status: data.status, position: data.position, at: Date.now() } });
+      const host = this.playbackHost();
+      if (host && this.participant(host).screenId === member.screenId) this.publishModes();
+      return;
+    }
+    if (data.type === "guest-command") {
+      await this.ctx.blockConcurrencyWhile(() => this.guestCommand(ws, data));
+      return;
+    }
     if (data.type === "join") {
       const name = guestName(data.name);
       if (member.id !== "host" && !member.name && name) {
