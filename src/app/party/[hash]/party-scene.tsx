@@ -9,7 +9,7 @@ import { env } from "~/env";
 import { readLocalStorageValue, useLocalStorage } from "@mantine/hooks";
 import { Participants } from "~/components/participants";
 import { SongSearch } from "~/components/song-search";
-import { ListMusic, Megaphone } from "lucide-react";
+import { Cat, ListMusic, Megaphone } from "lucide-react";
 import {
   Accordion,
   AccordionContent,
@@ -18,6 +18,37 @@ import {
 } from "~/components/ui/ui/accordion";
 import { decode } from "html-entities";
 import { useRouter } from "next/navigation";
+
+type Sound = "horn" | "meow";
+
+function SoundButtons({ availableAt, onSend }: {
+  availableAt: number | null;
+  onSend: (sound: Sound) => void;
+}) {
+  const [, setTick] = useState(0);
+  useEffect(() => {
+    if (!availableAt || availableAt <= Date.now()) return;
+    const timer = window.setInterval(() => {
+      setTick(n => n + 1);
+      if (Date.now() >= availableAt) window.clearInterval(timer);
+    }, 500);
+    return () => window.clearInterval(timer);
+  }, [availableAt]);
+  const seconds = Math.max(0, Math.ceil(((availableAt ?? 0) - Date.now()) / 1000));
+  const disabled = availableAt === null || seconds > 0;
+  const style = "rounded-full bg-yellow-200 p-2 text-black shadow-lg enabled:hover:bg-yellow-100 focus-visible:outline focus-visible:outline-2 focus-visible:outline-white disabled:opacity-60";
+  return (
+    <div role="group" aria-label="Festljud" className="fixed bottom-16 left-1/2 z-[100] flex -translate-x-1/2 flex-col items-center gap-1">
+      {seconds > 0 && <span id="sound-wait" role="timer" className="whitespace-nowrap rounded-full bg-black/85 px-3 py-1 text-xs tabular-nums text-white">
+        Nästa ljud om {Math.floor(seconds / 60)}:{String(seconds % 60).padStart(2, "0")}
+      </span>}
+      <div className="flex gap-2">
+        <button type="button" className={style} disabled={disabled} aria-label="Tuta" title="Tuta" aria-describedby={seconds ? "sound-wait" : undefined} onClick={() => onSend("horn")}><Megaphone size={32} aria-hidden /></button>
+        <button type="button" className={style} disabled={disabled} aria-label="Mjaua" title="Mjaua" aria-describedby={seconds ? "sound-wait" : undefined} onClick={() => onSend("meow")}><Cat size={32} aria-hidden /></button>
+      </div>
+    </div>
+  );
+}
 
 export function PartyScene({
   party,
@@ -32,6 +63,7 @@ export function PartyScene({
   const name = guestName ?? storedName;
   const [names, setNames] = useState<string[] | null>();
   const router = useRouter();
+  const [soundAvailableAt, setSoundAvailableAt] = useState<number | null>(null);
 
 
   const [playlist, setPlaylist] = useState<KaraokeParty["playlist"]>(
@@ -49,16 +81,32 @@ export function PartyScene({
   const socket = usePartySocket({
     host: env.NEXT_PUBLIC_PARTYKIT_URL,
     room: party.hash ?? "",
-    query: { view: "guest" },
+    query: () => {
+      if (guestName) return { view: "guest" };
+      // Standalone PartyKit has no guest cookie. Keep one key across this browser's tabs.
+      let id = localStorage.getItem("karaoke-sound-member");
+      if (!id) {
+        id = crypto.randomUUID();
+        localStorage.setItem("karaoke-sound-member", id);
+      }
+      return { view: "guest", soundMember: id };
+    },
     onOpen() {
       if (guestName) socket.send(JSON.stringify({ type: "join", name: guestName }));
     },
-    onClose() { setNames(null); },
+    onClose() {
+      setNames(null);
+      setSoundAvailableAt(null);
+    },
     onMessage(event) {
       try {
         const eventData = JSON.parse(event.data);
 
         if (eventData.type === "participants") setNames(eventData.names);
+
+        if (eventData.type === "sound-cooldown" && Number.isFinite(eventData.remainingMs)) {
+          setSoundAvailableAt(Date.now() + eventData.remainingMs);
+        }
 
         // If it's an array, it's the playlist update
         if (Array.isArray(eventData)) {
@@ -82,13 +130,11 @@ export function PartyScene({
     );
   };
 
-  const sendHorn = async () => {
-    socket.send(
-      JSON.stringify({
-        type: "horn",
-      } satisfies Message)
-    );
-  }
+  const sendSound = (type: Sound) => {
+    if (socket.readyState !== WebSocket.OPEN || soundAvailableAt === null || soundAvailableAt > Date.now()) return;
+    setSoundAvailableAt(null);
+    socket.send(JSON.stringify({ type } satisfies Message));
+  };
 
   const nextVideos = playlist.filter((video) => !video.playedAt);
   const nextVideo = nextVideos[0] ?? null;
@@ -108,15 +154,7 @@ export function PartyScene({
         </div>
       </div>
 
-      <div className="fixed bottom-16 left-1/2 transform -translate-x-1/2 z-[100]">
-        <button
-          type="button"
-          className="rounded-full bg-yellow-200 p-2 text-black hover:text-white hover:bg-red-700 shadow-lg"
-          onClick={sendHorn}
-        >
-          <Megaphone size={32} />
-        </button>
-      </div>
+      <SoundButtons availableAt={soundAvailableAt} onSend={sendSound} />
 
       <div className="fixed bottom-0 z-50 flex flex-col w-full items-center bg-primary p-2 text-primary-foreground text-white">
         <Accordion type="single" collapsible className="max-h-screen w-full">

@@ -100,14 +100,17 @@ export class KaraokeRoom extends DurableObject {
       const pair = new WebSocketPair();
       // Joining through the guest view on the host computer still creates a guest.
       const asHost = host && new URL(request.url).searchParams.get("view") !== "guest";
+      const guestId = browserId(request);
       this.ctx.acceptWebSocket(pair[1], [asHost ? "host" : "guest"]);
       pair[1].serializeAttachment({
-        id: asHost ? "host" : (browserId(request) ?? crypto.randomUUID()),
+        id: asHost ? "host" : (guestId ?? crypto.randomUUID()),
+        soundEnabled: asHost || Boolean(guestId),
         name: asHost ? "Host" : null,
         awaitingName: new URL(request.url).searchParams.get("view") === "guest",
       });
       pair[1].send(JSON.stringify(this.queue.karaokeParty.playlist));
       pair[1].send(JSON.stringify({type:"settings",settings:this.queue.karaokeParty.settings}));
+      if (asHost || guestId) pair[1].send(await this.queue.currentSoundStatus(this.participant(pair[1]).id));
       this.broadcastParticipants();
       await this.ctx.storage.setAlarm(Date.now() + 30 * DAY);
       return new Response(null, {status:101, webSocket:pair[0]});
@@ -132,7 +135,16 @@ export class KaraokeRoom extends DurableObject {
       }
       return;
     }
-    if (member.id !== "host" && !["add-video","horn"].includes(data.type)) return;
+    if (data.type === "horn" || data.type === "meow") {
+      if (member.soundEnabled === false) return;
+      const status = await this.queue.playSound(data.type, member.id);
+      for (const peer of this.ctx.getWebSockets()) {
+        if (this.participant(peer).id !== member.id) continue;
+        try { peer.send(status); } catch { /* disconnected during delivery */ }
+      }
+      return;
+    }
+    if (member.id !== "host" && data.type !== "add-video") return;
     if (data.type === "add-video") {
       if (typeof data.id !== "string" || !/^[\w-]{11}$/.test(data.id) ||
         typeof data.title !== "string" || !data.title.trim() || data.title.length > 220) return;

@@ -57,27 +57,10 @@ export default function PlayerScene({ party, initialPlaylist }: Props) {
   const [dragOverIndex, setDragOverIndex] = useState<number | null>(null);
 
   const [playHorn] = useSound("/sounds/buzzer.mp3");
-  const lastHornTimeRef = useRef<number>(0);
+  const [playMeow] = useSound("/sounds/meow.mp3");
   const [playback, setPlayback] = useState<PlaybackControl | null>(null);
   const fairButton = useRef<HTMLButtonElement>(null);
   const playButton = useRef<HTMLButtonElement>(null);
-
-  // Throttled horn function
-  const playThrottledHorn = () => {
-    const now = Date.now();
-    const timeSinceLastHorn = now - lastHornTimeRef.current;
-
-    if (timeSinceLastHorn >= 5000) {
-      // 5 seconds in milliseconds
-      toast.success("Someone sent a horn!");
-      playHorn();
-      lastHornTimeRef.current = now;
-    } else {
-      console.log(
-        `Horn throttled. Try again in ${Math.ceil((5000 - timeSinceLastHorn) / 1000)} seconds.`,
-      );
-    }
-  };
 
   const socket = usePartySocket({
     host: env.NEXT_PUBLIC_PARTYKIT_URL,
@@ -89,7 +72,11 @@ export default function PlayerScene({ party, initialPlaylist }: Props) {
       if (eventData.type === "participants") setNames(eventData.names);
 
       if (eventData.type === "horn") {
-        playThrottledHorn();
+        playHorn();
+        toast.success("Tut!");
+      } else if (eventData.type === "meow") {
+        playMeow();
+        toast.success("Mjau!");
       }
 
       if (eventData.type === "settings") {
