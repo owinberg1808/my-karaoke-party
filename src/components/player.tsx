@@ -2,7 +2,7 @@
 /* eslint-disable @typescript-eslint/no-unsafe-call */
 /* eslint-disable @typescript-eslint/no-unsafe-assignment */
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import YouTube, { type YouTubeProps, type YouTubePlayer } from "react-youtube";
 import { QrCode } from "./qr-code";
 import { type VideoInPlaylist } from "party";
@@ -12,12 +12,18 @@ import { Button } from "./ui/ui/button";
 import { MicVocal, SkipForward, Youtube } from "lucide-react";
 import { Spinner } from "./ui/ui/spinner";
 
+export type PlaybackControl = {
+  videoId: string;
+  label: "Spela" | "Pausa" | "Spela i YouTube";
+  activate: () => void;
+};
+
 type Props = {
   joinPartyUrl: string;
   video: VideoInPlaylist;
   isFullscreen: boolean;
   onPlayerEnd: () => void;
-  onTogglePlayPauseRef?: React.MutableRefObject<(() => void) | null>;
+  onControlChange: (control: PlaybackControl | null) => void;
 };
 
 export function Player({
@@ -25,7 +31,7 @@ export function Player({
   video,
   isFullscreen = false,
   onPlayerEnd,
-  onTogglePlayPauseRef,
+  onControlChange,
 }: Props) {
   const playerRef = useRef<YouTubePlayer>(null);
 
@@ -33,32 +39,47 @@ export function Player({
   const [showOpenInYouTubeButton, setShowOpenInYouTubeButton] = useState(false);
   const [isPlaying, setIsPlaying] = useState(false);
 
-  const togglePlayPause = useCallback(() => {
-    if (playerRef.current && isReady) {
-      const playerState = playerRef.current.getPlayerState();
-      // YouTube player states: -1 unstarted, 0 ended, 1 playing, 2 paused, 3 buffering, 5 cued
-      if (playerState === 1) {
-        // Playing - pause it
-        playerRef.current.pauseVideo();
-      } else if (playerState === 2 || playerState === 5 || playerState === -1) {
-        // Paused, cued, or unstarted - play it
-        playerRef.current.playVideo();
-      }
-    }
-  }, [isReady]);
+  const [startRequested, setStartRequested] = useState(false);
+  const [offerExternal, setOfferExternal] = useState(false);
+  const watchUrl = "https://www.youtube.com/watch?v=" + video.id;
 
-  // Set ref for global play/pause
+  // A TV browser can stall before ready or block an embedded play request.
+  // Keep the iframe mounted to allow a late ready/playing event to recover.
   useEffect(() => {
-    if (onTogglePlayPauseRef && isReady) {
-      onTogglePlayPauseRef.current = togglePlayPause;
+    if (showOpenInYouTubeButton || isPlaying || (isReady && !startRequested)) return;
+    const timer = window.setTimeout(() => setOfferExternal(true), 12000);
+    return () => window.clearTimeout(timer);
+  }, [isReady, isPlaying, startRequested, showOpenInYouTubeButton]);
+
+  useEffect(() => {
+    const player = playerRef.current;
+    if (showOpenInYouTubeButton || offerExternal) {
+      onControlChange({
+        videoId: video.id, label: "Spela i YouTube",
+        activate: () => { window.open(watchUrl, "_blank", "noopener"); },
+      });
+    } else if (isReady && player) {
+      onControlChange({
+        videoId: video.id, label: isPlaying ? "Pausa" : "Spela",
+        activate: () => {
+          // The remote's OK/click event supplies the user gesture.
+          if (isPlaying) player.pauseVideo();
+          else {
+            player.playVideo();
+            setStartRequested(true);
+          }
+        },
+      });
     }
-  }, [onTogglePlayPauseRef, togglePlayPause, isReady]);
+    return () => onControlChange(null);
+  }, [isReady, isPlaying, showOpenInYouTubeButton, offerExternal, video.id, watchUrl, onControlChange]);
 
   const opts: YouTubeProps["opts"] = {
     playerVars: {
       // https://developers.google.com/youtube/player_parameters
       start: 0,
       autoplay: 0,
+      playsinline: 1,
       rel: 0,
       controls: 1,
     },
@@ -70,33 +91,25 @@ export function Player({
     playerRef.current = event.target;
 
     // YouTube can signal ready before the first user gesture starts playback.
+    setOfferExternal(false);
     setIsReady(true);
   };
 
   const onPlayerPlay: YouTubeProps["onPlay"] = (_event) => {
     console.log("handlePlay");
+    setOfferExternal(false);
+    setStartRequested(false);
     setIsPlaying(true);
   };
 
   const onPlayerPause: YouTubeProps["onPause"] = (_event) => {
     console.log("handlePause");
+    setStartRequested(false);
     setIsPlaying(false);
   };
 
   const onPlayerError: YouTubeProps["onError"] = (_event) => {
     setShowOpenInYouTubeButton(true);
-  };
-
-  const openYouTubeTab = () => {
-    window.open(
-      `https://www.youtube.com/watch?v=${video.id}#mykaraokeparty`,
-      "_blank",
-      "fullscreen=yes"
-    );
-
-    if (onPlayerEnd) {
-      onPlayerEnd();
-    }
   };
 
   if (showOpenInYouTubeButton) {
@@ -130,7 +143,7 @@ export function Player({
           <Button
             type="button"
             className="w-fit self-center animate-in fade-in zoom-in"
-            onClick={() => openYouTubeTab()}
+            onClick={() => window.open(watchUrl, "_blank", "noopener")}
           >
             Play in YouTube
             <Youtube className="ml-2" />
@@ -187,7 +200,7 @@ export function Player({
       />
       <div
         className={cn(
-          "absolute top-0 w-full text-center animate-in fade-in zoom-in",
+          "pointer-events-none absolute top-0 w-full text-center animate-in fade-in zoom-in",
           isPlaying ? "hidden" : "block"
         )}
       >

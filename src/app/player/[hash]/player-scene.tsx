@@ -14,6 +14,8 @@ import {
   Maximize,
   Minimize,
   MoveDown,
+  Pause,
+  Play,
   Shuffle,
   SkipForward,
   X,
@@ -25,7 +27,7 @@ import { useState, useRef } from "react";
 import { toast } from "sonner";
 import useSound from "use-sound";
 import { EmptyPlayer } from "~/components/empty-player";
-import { Player } from "~/components/player";
+import { Player, type PlaybackControl } from "~/components/player";
 import { Participants } from "~/components/participants";
 import { SongSearch } from "~/components/song-search";
 import { Button } from "~/components/ui/ui/button";
@@ -56,7 +58,9 @@ export default function PlayerScene({ party, initialPlaylist }: Props) {
 
   const [playHorn] = useSound("/sounds/buzzer.mp3");
   const lastHornTimeRef = useRef<number>(0);
-  const togglePlayPauseRef = useRef<(() => void) | null>(null);
+  const [playback, setPlayback] = useState<PlaybackControl | null>(null);
+  const fairButton = useRef<HTMLButtonElement>(null);
+  const playButton = useRef<HTMLButtonElement>(null);
 
   // Throttled horn function
   const playThrottledHorn = () => {
@@ -101,6 +105,8 @@ export default function PlayerScene({ party, initialPlaylist }: Props) {
   const { ref, toggle, fullscreen } = useFullscreen();
 
   const currentVideo = playlist.find((video) => !video.playedAt);
+  const control = currentVideo && playback?.videoId === currentVideo.id ? playback : null;
+  const playLabel = control?.label ?? (currentVideo ? "Laddar…" : "Spela");
   const nextVideos = playlist.filter((video) => !video.playedAt);
 
   const addSong = (videoId: string, title: string, coverUrl: string) => {
@@ -196,7 +202,7 @@ export default function PlayerScene({ party, initialPlaylist }: Props) {
   // f - fullscreen toggle, space - play/pause, right arrow - skip video
   useHotkeys([
     ["f", toggle],
-    ["Space", () => togglePlayPauseRef.current?.()],
+    ["Space", () => control?.activate()],
     [
       "ArrowRight",
       () => {
@@ -244,7 +250,7 @@ export default function PlayerScene({ party, initialPlaylist }: Props) {
                 onPlayerEnd={() => {
                   markAsPlayed();
                 }}
-                onTogglePlayPauseRef={togglePlayPauseRef}
+                onControlChange={setPlayback}
               />
             ) : (
               <EmptyPlayer
@@ -254,8 +260,22 @@ export default function PlayerScene({ party, initialPlaylist }: Props) {
             )}
           </div>
           <div className="flex h-1/6 min-h-[150px] flex-row space-x-3 border-t border-slate-500 p-4">
-            <div className="flex shrink-0 flex-col items-center justify-center">
+            <div
+              className="flex shrink-0 flex-col items-center justify-center"
+              onKeyDown={event => {
+                if (event.key === "ArrowDown" && event.target === fairButton.current && control) {
+                  event.preventDefault();
+                  playButton.current?.focus();
+                } else if (event.key === "ArrowUp" && event.target === playButton.current) {
+                  event.preventDefault();
+                  fairButton.current?.focus();
+                }
+                // Let the TV navigate horizontally and native buttons handle Space.
+                if (event.key.startsWith("Arrow") || event.key === " ") event.stopPropagation();
+              }}
+            >
               <Button
+                ref={fairButton}
                 variant="ghost"
                 size="icon"
                 title={
@@ -272,6 +292,16 @@ export default function PlayerScene({ party, initialPlaylist }: Props) {
               <span className="text-[10px] uppercase tracking-wide text-slate-400">
                 {fairQueue ? "Fair" : "Manual"}
               </span>
+              <Button
+                ref={playButton}
+                type="button"
+                disabled={!control}
+                onClick={() => control?.activate()}
+                className="mt-2 min-h-11 min-w-24 gap-2 bg-amber-300 px-3 font-bold text-black hover:bg-amber-200 focus:outline focus:outline-4 focus:outline-offset-2 focus:outline-white"
+              >
+                {control?.label === "Pausa" ? <Pause size={20} aria-hidden /> : <Play size={20} aria-hidden />}
+                {playLabel}
+              </Button>
             </div>
             {nextVideos.length > 0 ? (
               <>
