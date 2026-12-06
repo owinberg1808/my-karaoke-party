@@ -1,6 +1,6 @@
 # My Karaoke Party
 
-**[Öppna karaokeappen](https://karaoke-party.techx-ab.workers.dev)** · [Kom igång, utveckla och publicera på Cloudflare](cloudflare/README.md)
+**[Öppna karaokeappen](https://karaoke.techxadvisory.se)** · [Kom igång, utveckla och publicera på Cloudflare](cloudflare/README.md)
 
 ![image](https://github.com/user-attachments/assets/45a1f009-d93a-487f-ada7-2b79b60dc416)
 
