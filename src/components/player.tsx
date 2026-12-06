@@ -69,11 +69,8 @@ export function Player({
     // access to player in all event handlers via event.target
     playerRef.current = event.target;
 
-    const playerState = event.target.getPlayerState();
-
-    if (playerState !== -1) {
-      setIsReady(true);
-    }
+    // YouTube can signal ready before the first user gesture starts playback.
+    setIsReady(true);
   };
 
   const onPlayerPlay: YouTubeProps["onPlay"] = (_event) => {

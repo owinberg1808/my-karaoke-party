@@ -2,7 +2,7 @@ export function groupBy<T>(
   array: T[],
   keySelector: (item: T) => string | number | symbol,
 ) {
-  const result: Record<string, T[]> = {};
+  const result: Record<string, T[]> = Object.create(null) as Record<string, T[]>;
 
   for (const item of array) {
     const propertyValue = keySelector(item);
