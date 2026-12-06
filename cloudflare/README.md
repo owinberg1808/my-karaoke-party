@@ -1,6 +1,6 @@
 # Karaoke på Cloudflare
 
-Publik webbapp: https://karaoke-party.techx-ab.workers.dev
+Publik webbapp: https://karaoke.techxadvisory.se
 
 ## Första festen
 
