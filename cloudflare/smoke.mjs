@@ -4,8 +4,9 @@ import WebSocket from "ws";
 
 const base = new URL(process.argv[2] || "http://localhost:8787");
 const sockets = [];
-async function connect(room, cookie) {
+async function connect(room, cookie, view) {
   const url = new URL("/party/" + room, base);
+  if (view) url.searchParams.set("view", view);
   url.protocol = base.protocol === "https:" ? "wss:" : "ws:";
   const socket = new WebSocket(url, {origin:base.origin, headers:cookie ? {Cookie:cookie} : {}});
   const messages = [];
@@ -45,20 +46,55 @@ try {
   for (const screen of ["/player/", "/join/", "/party/"]) {
     assert.match((await fetch(new URL(screen+hash,base))).headers.get("Content-Type"), /text\/html/);
   }
-  const guest = await connect(hash);
-  const host = await connect(hash,cookie);
+  const guestCookie = async () => (await fetch(url)).headers.get("set-cookie").split(";")[0];
+  const browser = await guestCookie();
+  const host = await connect(hash, cookie);
+  const namesAre = (...names) => m => m.type === "participants" && JSON.stringify(m.names) === JSON.stringify(names);
+  await waitFor(host, namesAre("Host"));
+  const join = async (browserCookie, name) => {
+    const client = await connect(hash, browserCookie, "guest");
+    client.socket.send(JSON.stringify({type:"join", name}));
+    return client;
+  };
+  const guest = await join(browser, "Anna");
+  await waitFor(host, namesAre("Host","Anna"));
+  const secondTab = await join(browser, "Anna");
+  await waitFor(secondTab, namesAre("Host","Anna"));
+  const otherGuest = await join(await guestCookie(), "Anna");
+  await waitFor(host, namesAre("Host","Anna","Anna"));
+  host.messages.length = 0;
+  otherGuest.socket.close();
+  await waitFor(host, namesAre("Host","Anna"));
+  host.messages.length = 0;
+  secondTab.socket.close();
+  await waitFor(host, namesAre("Host","Anna"));
   const id = "M7lc1UVf-VE";
-  const add = {type:"add-video",id,title:"Ljudcheck",singerName:"Gäst",coverUrl:""};
+  const add = {type:"add-video",id,title:"Ljudcheck",singerName:"Fel namn",coverUrl:""};
   guest.socket.send(JSON.stringify(add));
   const queued = m => Array.isArray(m) && m.some(s => s.id===id && !s.playedAt);
   await Promise.all([waitFor(guest,queued), waitFor(host,queued)]);
-  assert.equal((await state({})).state.playlist.length,1);
+  const guestEntry = (await state({})).state.playlist;
+  assert.equal(guestEntry.length,1);
+  assert.equal(guestEntry[0].singerName,"Anna");
+  const hostId = "abcdefghijk";
+  host.socket.send(JSON.stringify({...add,id:hostId,title:"Värdens låt"}));
+  await waitFor(guest, m => Array.isArray(m) && m.some(s => s.id===hostId && s.singerName==="Host"));
+  host.messages.length = 0;
+  guest.socket.close();
+  await waitFor(host, namesAre("Host"));
   host.socket.send(JSON.stringify({type:"mark-as-played",id}));
   const played = m => Array.isArray(m) && m.some(s => s.id===id && s.playedAt);
-  await Promise.all([waitFor(guest,played),waitFor(host,played)]);
-  const reconnected = await connect(hash);
+  await waitFor(host,played);
+  const reconnected = await join(browser,"Anna");
+  await waitFor(reconnected,namesAre("Host","Anna"));
   await waitFor(reconnected,played);
   assert.ok((await state({})).state.playlist[0].playedAt);
+  const returned = (await state({})).state.playlist;
+  assert.equal(returned.find(song => song.id === id).singerName, "Anna");
+  const legacy = await connect(hash);
+  legacy.socket.send(JSON.stringify({...add,id:"12345678901",singerName:"Äldre gäst"}));
+  await waitFor(host, m => Array.isArray(m) && m.some(s => s.singerName === "Äldre gäst"));
+  console.log("PASS: live attendance, duplicate tabs, duplicate names, leave/reconnect, attribution and old clients.");
   console.log("PASS: host and guest roles, three screens, guest add, both live queues, host advance and reconnect.");
 } finally {
   for (const socket of sockets) socket.terminate();

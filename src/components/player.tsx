@@ -112,6 +112,7 @@ export function Player({
             {decode(video.title)}
           </h1>
           <h2 className="text-outline scroll-m-20 text-3xl font-bold tracking-tight lg:text-4xl">
+            <span className="block text-sm font-medium">Föreslagen av</span>
             <MicVocal className="mr-2 inline text-primary" size={32} />
             {video.singerName}
             <MicVocal
@@ -199,6 +200,7 @@ export function Player({
             {decode(video.title)}
           </h1>
           <h2 className="text-outline scroll-m-20 text-3xl font-bold tracking-tight lg:text-4xl">
+            <span className="block text-sm font-medium">Föreslagen av</span>
             <MicVocal className="mr-2 inline text-primary" size={32} />
             {video.singerName}
             <MicVocal

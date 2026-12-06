@@ -2,7 +2,6 @@
 "use client";
 
 import {
-  readLocalStorageValue,
   useFullscreen,
   useHotkeys,
 } from "@mantine/hooks";
@@ -27,6 +26,7 @@ import { toast } from "sonner";
 import useSound from "use-sound";
 import { EmptyPlayer } from "~/components/empty-player";
 import { Player } from "~/components/player";
+import { Participants } from "~/components/participants";
 import { SongSearch } from "~/components/song-search";
 import { Button } from "~/components/ui/ui/button";
 import { env } from "~/env";
@@ -44,6 +44,7 @@ export default function PlayerScene({ party, initialPlaylist }: Props) {
     initialPlaylist.playlist ?? [],
   );
 
+  const [names, setNames] = useState<string[] | null>();
   const [fairQueue, setFairQueue] = useState(
     initialPlaylist.settings?.orderByFairness ?? true,
   );
@@ -77,10 +78,11 @@ export default function PlayerScene({ party, initialPlaylist }: Props) {
   const socket = usePartySocket({
     host: env.NEXT_PUBLIC_PARTYKIT_URL,
     room: party.hash ?? "",
+    onClose() { setNames(null); },
     onMessage(event) {
       // TODO: Improve type safety
       const eventData = JSON.parse(event.data);
-      console.log(eventData);
+      if (eventData.type === "participants") setNames(eventData.names);
 
       if (eventData.type === "horn") {
         playThrottledHorn();
@@ -102,17 +104,12 @@ export default function PlayerScene({ party, initialPlaylist }: Props) {
   const nextVideos = playlist.filter((video) => !video.playedAt);
 
   const addSong = (videoId: string, title: string, coverUrl: string) => {
-    const singerName = readLocalStorageValue({
-      key: "name",
-      defaultValue: "Host",
-    });
-
     socket.send(
       JSON.stringify({
         type: "add-video",
         id: videoId,
         title,
-        singerName,
+        singerName: "Host",
         coverUrl,
       } satisfies Message),
     );
@@ -220,6 +217,7 @@ export default function PlayerScene({ party, initialPlaylist }: Props) {
             {party.name}
           </h1>
         </div>
+        <Participants names={names} />
         <SongSearch
           key={party.hash}
           playlist={playlist}
@@ -286,7 +284,7 @@ export default function PlayerScene({ party, initialPlaylist }: Props) {
                     return (
                       <div
                         key={v.id}
-                        title={decode(v.title)}
+                        title={decode(v.title) + " · Föreslagen av " + v.singerName}
                         draggable={!isPlaying}
                         onDragStart={(e) => {
                           // Firefox only starts a drag once some data is set.
@@ -336,6 +334,10 @@ export default function PlayerScene({ party, initialPlaylist }: Props) {
                           alt="Cover"
                         />
 
+                        <span className="pointer-events-none absolute inset-x-0 top-1/2 -translate-y-1/2 bg-black/80 px-1 py-0.5 text-xs leading-tight text-white">
+                          <span className="block truncate">{decode(v.title)}</span>
+                          <span className="block truncate">Föreslagen av {v.singerName}</span>
+                        </span>
                         <Button
                           variant="link"
                           size="icon"

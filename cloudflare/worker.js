@@ -13,6 +13,17 @@ const json = (body, status = 200, headers = {}) => Response.json(body, {
 function room(env, code) { return env.ROOMS.get(env.ROOMS.idFromName(code)); }
 function cookieName(code) { return "karaoke_host_" + code; }
 
+// The browser id only deduplicates guest tabs. Host authority comes from the room cookie.
+function browserId(request) {
+  return /(?:^|;\s*)karaoke_guest=([a-f0-9-]{36})(?:;|$)/.exec(request.headers.get("Cookie") ?? "")?.[1];
+}
+
+function guestName(value) {
+  if (typeof value !== "string") return null;
+  const name = value.trim();
+  return name && name.length <= 32 && name.toLowerCase() !== "host" ? name : null;
+}
+
 export class KaraokeRoom extends DurableObject {
   constructor(ctx, env) {
     super(ctx, env);
@@ -29,6 +40,44 @@ export class KaraokeRoom extends DurableObject {
       this.info = await ctx.storage.get("room");
       await this.queue.onStart();
     });
+  }
+
+  participant(ws) {
+    let member = ws.deserializeAttachment();
+    if (!member) {
+      // Sockets opened before this release have role tags but no saved participant.
+      const host = this.ctx.getTags(ws).includes("host");
+      member = { id: host ? "host" : crypto.randomUUID(), name: host ? "Host" : null };
+      ws.serializeAttachment(member);
+    }
+    return member;
+  }
+
+  broadcastParticipants(leaving) {
+    const sockets = this.ctx.getWebSockets().filter(ws => ws !== leaving && ws.readyState === WebSocket.OPEN);
+    const members = new Map();
+    for (const ws of sockets) {
+      const member = this.participant(ws);
+      // A joined guest can use the same name as another guest on a different device.
+      if (member.awaitingName && !member.name) continue;
+      const key = JSON.stringify([member.id, member.name]);
+      members.set(key, member.name ?? "Gäst");
+    }
+    const names = [...members.values()].sort((a,b) => a.localeCompare(b, "sv"));
+    const host = names.indexOf("Host");
+    if (host > 0) names.unshift(...names.splice(host, 1));
+    const message = JSON.stringify({ type: "participants", names });
+    for (const ws of sockets) {
+      try { ws.send(message); } catch { /* socket closed during broadcast */ }
+    }
+  }
+
+  webSocketClose(ws) {
+    try { ws.close(); } finally { this.broadcastParticipants(ws); }
+  }
+
+  webSocketError(ws) {
+    try { ws.close(1011, "Connection error"); } finally { this.broadcastParticipants(ws); }
   }
 
   async fetch(request) {
@@ -49,13 +98,24 @@ export class KaraokeRoom extends DurableObject {
     const host = (request.headers.get("Cookie") ?? "").split(/;\s*/).includes(cookieName(code) + "=" + this.info.token);
     if (request.headers.get("Upgrade")?.toLowerCase() === "websocket") {
       const pair = new WebSocketPair();
-      this.ctx.acceptWebSocket(pair[1], [host ? "host" : "guest"]);
+      // Joining through the guest view on the host computer still creates a guest.
+      const asHost = host && new URL(request.url).searchParams.get("view") !== "guest";
+      this.ctx.acceptWebSocket(pair[1], [asHost ? "host" : "guest"]);
+      pair[1].serializeAttachment({
+        id: asHost ? "host" : (browserId(request) ?? crypto.randomUUID()),
+        name: asHost ? "Host" : null,
+        awaitingName: new URL(request.url).searchParams.get("view") === "guest",
+      });
       pair[1].send(JSON.stringify(this.queue.karaokeParty.playlist));
       pair[1].send(JSON.stringify({type:"settings",settings:this.queue.karaokeParty.settings}));
+      this.broadcastParticipants();
       await this.ctx.storage.setAlarm(Date.now() + 30 * DAY);
       return new Response(null, {status:101, webSocket:pair[0]});
     }
-    return json({party:{name:this.info.name,hash:code}, state:this.queue.karaokeParty, host});
+    const headers = browserId(request) ? {} : {
+      "Set-Cookie": "karaoke_guest=" + crypto.randomUUID() + "; HttpOnly; Secure; SameSite=Lax; Path=/; Max-Age=2592000"
+    };
+    return json({party:{name:this.info.name,hash:code}, state:this.queue.karaokeParty, host}, 200, headers);
   }
 
   async webSocketMessage(ws, message) {
@@ -63,11 +123,27 @@ export class KaraokeRoom extends DurableObject {
     let data;
     try { data = JSON.parse(message); } catch { return; }
     if (!data || typeof data !== "object") return;
-    if (!this.ctx.getTags(ws).includes("host") && !["add-video","horn"].includes(data.type)) return;
+    const member = this.participant(ws);
+    if (data.type === "join") {
+      const name = guestName(data.name);
+      if (member.id !== "host" && !member.name && name) {
+        ws.serializeAttachment({ ...member, name });
+        this.broadcastParticipants();
+      }
+      return;
+    }
+    if (member.id !== "host" && !["add-video","horn"].includes(data.type)) return;
     if (data.type === "add-video") {
       if (typeof data.id !== "string" || !/^[\w-]{11}$/.test(data.id) ||
-        typeof data.title !== "string" || !data.title.trim() || data.title.length > 220 ||
-        typeof data.singerName !== "string" || !data.singerName.trim() || data.singerName.length > 32) return;
+        typeof data.title !== "string" || !data.title.trim() || data.title.length > 220) return;
+      if (!member.name) {
+        // Older clients first identify themselves when adding a song.
+        const name = guestName(data.singerName) ?? "Gäst";
+        member.name = name;
+        ws.serializeAttachment(member);
+        this.broadcastParticipants();
+      }
+      data.singerName = member.name;
       data.coverUrl = "https://i.ytimg.com/vi/" + data.id + "/hqdefault.jpg";
     }
     await this.ctx.blockConcurrencyWhile(async () => {
