@@ -17,8 +17,11 @@ function Start({ code = "", joining = false }: { code?: string; joining?: boolea
       if (joining) {
         const hash = room.trim().toLowerCase();
         if (!/^[a-f0-9]{12}$/.test(hash)) throw new Error("Festkoden består av 12 tecken.");
+        if (name.trim().toLowerCase() === "host") throw new Error("Host är festens värd. Välj ett annat namn.");
         const response = await fetch("/api/rooms/" + hash);
         if (!response.ok) throw new Error("Festen hittades inte. Kontrollera koden.");
+        sessionStorage.setItem("guest-name-" + hash, name.trim());
+        localStorage.setItem("guest-name-" + hash, name.trim());
         localStorage.setItem("name", JSON.stringify(name.trim()));
         window.location.assign("/party/" + hash);
       } else {
@@ -51,6 +54,19 @@ async function start() {
   if (!response.ok) throw new Error(response.status === 404 ? "Festen hittades inte." : "Kunde inte hämta festen.");
   const {party, state, host} = await response.json();
   if (view === "player" && !host) return location.replace("/join/" + hash);
-  root.render(<>{view === "player" ? <PlayerScene party={party} initialPlaylist={state}/> : <PartyScene party={party} initialPlaylist={state}/>}<Toaster/></>);
+  let guestName: string | undefined;
+  if (view === "party") {
+    const key = "guest-name-" + hash;
+    const saved = sessionStorage.getItem(key) ?? localStorage.getItem(key);
+    let name = saved;
+    if (!name) {
+      // Rooms joined before per-room names were introduced.
+      try { name = JSON.parse(localStorage.getItem("name") ?? "null"); } catch { /* ask the guest to join */ }
+    }
+    if (typeof name !== "string" || !name.trim() || name.trim().toLowerCase() === "host") return location.replace("/join/" + hash);
+    guestName = name.trim().slice(0, 32);
+    sessionStorage.setItem(key, guestName);
+  }
+  root.render(<>{view === "player" ? <PlayerScene party={party} initialPlaylist={state}/> : <PartyScene party={party} initialPlaylist={state} guestName={guestName}/>}<Toaster/></>);
 }
 start().catch(e => root.render(<main className="start-screen"><div className="start-card"><h1>{e.message}</h1><a href="/">Till startsidan</a></div></main>));

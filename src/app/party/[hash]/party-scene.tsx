@@ -7,6 +7,7 @@ import usePartySocket from "partysocket/react";
 import { useEffect, useState } from "react";
 import { env } from "~/env";
 import { readLocalStorageValue, useLocalStorage } from "@mantine/hooks";
+import { Participants } from "~/components/participants";
 import { SongSearch } from "~/components/song-search";
 import { ListMusic, Megaphone } from "lucide-react";
 import {
@@ -21,11 +22,15 @@ import { useRouter } from "next/navigation";
 export function PartyScene({
   party,
   initialPlaylist,
+  guestName,
 }: {
   party: Party;
   initialPlaylist?: KaraokeParty;
+  guestName?: string;
 }) {
-  const [name] = useLocalStorage<string>({ key: "name" });
+  const [storedName] = useLocalStorage<string>({ key: "name" });
+  const name = guestName ?? storedName;
+  const [names, setNames] = useState<string[] | null>();
   const router = useRouter();
 
 
@@ -36,33 +41,24 @@ export function PartyScene({
   useEffect(() => {
     const value = readLocalStorageValue({ key: "name" });
 
-    if (!value) {
+    if (!guestName && !value) {
       router.push(`/join/${party.hash}`);
     }
-  }, [router, party.hash]);
+  }, [router, party.hash, guestName]);
 
   const socket = usePartySocket({
     host: env.NEXT_PUBLIC_PARTYKIT_URL,
     room: party.hash ?? "",
-    // onOpen(_event) {
-    //   if (name) {
-    //     socket.send(
-    //       JSON.stringify({
-    //         type: "join",
-    //         name,
-    //       }),
-    //     );
-    //   }
-    // },
+    query: { view: "guest" },
+    onOpen() {
+      if (guestName) socket.send(JSON.stringify({ type: "join", name: guestName }));
+    },
+    onClose() { setNames(null); },
     onMessage(event) {
       try {
         const eventData = JSON.parse(event.data);
 
-        if (eventData.type === "horn") {
-          // toast.success("You sent a horn!");
-          // playHorn(); // Play the horn sound
-          // return;
-        }
+        if (eventData.type === "participants") setNames(eventData.names);
 
         // If it's an array, it's the playlist update
         if (Array.isArray(eventData)) {
@@ -106,6 +102,7 @@ export function PartyScene({
           </h1>
         </div>
 
+        <Participants names={names} />
         <div className="mt-5">
           <SongSearch onVideoAdded={addSong} playlist={playlist} />
         </div>
@@ -127,7 +124,7 @@ export function PartyScene({
             <AccordionTrigger disabled={nextVideos.length < 2}>
               <div className="flex flex-row">
                 <ListMusic className="mr-3" />
-                {nextVideo ? nextVideo.title : "Playlist is empty"}
+                {nextVideo ? <span className="text-left">{decode(nextVideo.title)}<small className="block">Föreslagen av {nextVideo.singerName}</small></span> : "Låtkön är tom"}
               </div>
             </AccordionTrigger>
             <AccordionContent>
@@ -135,6 +132,7 @@ export function PartyScene({
                 {nextVideos.slice(1).map((video) => (
                   <li key={video.id} className="p-2 first:pt-0 last:pb-0">
                     {decode(video.title)}
+                    <small className="block">Föreslagen av {video.singerName}</small>
                   </li>
                 ))}
               </ul>
