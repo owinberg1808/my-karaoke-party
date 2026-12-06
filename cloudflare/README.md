@@ -9,6 +9,12 @@ Publik webbapp: https://karaoke-party.techx-ab.workers.dev
 3. Välj **Sök karaoke på YouTube**, kopiera videolänken via **Dela** och klistra in länken i festen. Välj **Hämta låt**, kontrollera titeln och välj **Lägg i kön**.
 4. Spela upp låten från värdens skärm. Värden kan byta låt, skjuta upp en sångare och ändra ordningen. Håll kvar värdens webbläsarkakor för att behålla värdrollen.
 
+## Låtförslag
+
+**Hitta en låt** visar sex låtar åt gången. Ett låtval startar en sökning efter karaokeversioner. Fritextfältet ger också lokala förslag på titel, artist och film. Gästens val av inspelning avgör vad som hamnar i kön.
+
+Registrets 1 000 huvudposter kommer från [KaraFuns Most popular-katalog](https://www.karafun.com/karaoke-song-list.html) från 6 december 2026. De första 50 följer PDF-listans topp 50. Övriga 950 är från samma PDF, ordnade efter placeringen i KaraFuns CSV-katalog. Genre och duettuppgifter kommer från CSV-filen. Disney, allsång och svenska schlager har även redaktionella taggar. Svenska hits och dubbade Disneyversioner ligger separat i `local` och räknas inte in i topp 1 000. Registret hämtas från appen när låtförslagen behövs. Att bläddra eller skriva ett låtnamn använder inga YouTube-anrop.
+
 ## Utveckla lokalt
 
 Installera Node.js 22 eller 24 med npm och klona repot. Följande kommandon körs från projektroten.

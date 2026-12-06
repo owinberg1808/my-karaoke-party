@@ -1,8 +1,10 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { decode } from "html-entities";
 import { Button } from "~/components/ui/ui/button";
 import { Input } from "~/components/ui/ui/input";
 import type { KaraokeParty } from "../party";
+
+import { SongDiscovery } from "./discovery";
 
 type Song = { id: string; title: string; coverUrl: string };
 type Props = {
@@ -29,40 +31,55 @@ export function SongSearch({ onVideoAdded, playlist }: Props) {
   const [songs, setSongs] = useState<Song[]>([]);
   const [message, setMessage] = useState("");
   const [busy, setBusy] = useState(false);
+  const [suggestions, setSuggestions] = useState(false);
+  const searchNumber = useRef(0);
   const searchEnabled = document.documentElement.dataset.search === "on";
   const externalUrl = "https://www.youtube.com/results?search_query=" + encodeURIComponent((query + " karaoke").trim());
 
-  async function find(e: React.FormEvent) {
-    e.preventDefault();
-    const id = videoId(query.trim());
+  async function find(value: string) {
+    const current = ++searchNumber.current;
+    const term = value.trim();
+    const id = videoId(term);
+    setSuggestions(false);
     setSongs([]); setMessage(""); setBusy(true);
     try {
       if (id) {
         const response = await fetch("/api/video/" + id);
         if (!response.ok) throw new Error("Videon kunde inte hämtas. Kontrollera länken och prova igen.");
-        setSongs([await response.json()]);
-      } else if (searchEnabled && !/^https?:/i.test(query.trim())) {
-        const response = await fetch("/api/search?q=" + encodeURIComponent(query.trim()));
+        const result: Song = await response.json();
+        if (searchNumber.current === current) setSongs([result]);
+      } else if (searchEnabled && !/^https?:/i.test(term)) {
+        const response = await fetch("/api/search?q=" + encodeURIComponent(term));
         if (!response.ok) throw new Error("Sökningen är tillfälligt otillgänglig. Du kan klistra in en YouTube-länk.");
         const results: Song[] = await response.json();
+        if (searchNumber.current !== current) return;
         setSongs(results);
         if (!results.length) setMessage("Inga träffar. Prova en annan artist eller låt.");
       } else {
         setMessage("Öppna YouTube, välj Dela och kopiera videolänken hit.");
       }
-    } catch (error) { setMessage(error instanceof Error ? error.message : "Försök igen."); }
-    finally { setBusy(false); }
+    } catch (error) {
+      if (searchNumber.current === current) setMessage(error instanceof Error ? error.message : "Försök igen.");
+    } finally { if (searchNumber.current === current) setBusy(false); }
   }
 
   return <section className="song-picker">
-    <form onSubmit={find}>
+    <form onSubmit={e => { e.preventDefault(); void find(query); }}>
       <label htmlFor="song-query">{searchEnabled ? "Sök en låt eller klistra in en YouTube-länk" : "Klistra in en YouTube-länk"}</label>
       <Input id="song-query" value={query} maxLength={1024} required placeholder={searchEnabled ? "Artist, låt eller länk" : "https://youtu.be/…"}
-        onChange={e => { setQuery(e.target.value); setSongs([]); setMessage(""); }} />
+        onKeyDown={e => { if (e.key === "Escape") setSuggestions(false); }}
+        onChange={e => {
+          searchNumber.current++;
+          setBusy(false); setQuery(e.target.value); setSongs([]); setMessage(""); setSuggestions(true);
+        }} />
       <Button disabled={busy || !query.trim()} type="submit">{busy ? "Hämtar…" : (searchEnabled ? "Sök" : "Hämta låt")}</Button>
+      <SongDiscovery term={suggestions ? query : ""} onBrowse={() => setSuggestions(false)} onPick={value => {
+        setQuery(value);
+        void find(value);
+      }} />
       <a href={externalUrl} target="_blank" rel="noreferrer">Sök karaoke på YouTube ↗</a>
     </form>
-    <p role="status">{message}</p>
+    <p role="status">{message || (songs.length ? songs.length + (songs.length === 1 ? " träff" : " träffar") : "")}</p>
     {songs.map(song => {
       const queued = playlist.some(v => v.id === song.id && !v.playedAt);
       return <article key={song.id}><img src={song.coverUrl} loading="lazy" alt="" />
