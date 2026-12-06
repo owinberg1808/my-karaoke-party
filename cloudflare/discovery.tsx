@@ -31,7 +31,7 @@ function loadCatalog() {
 }
 
 function categorySongs(catalog: Catalog, category: string) {
-  if (category === "popular") return catalog.popular;
+  if (category === "popular") return [...catalog.popular, ...catalog.local, ...(catalog.billboard90s ?? [])];
   const chartSongs = [...catalog.popular, ...(catalog.billboard90s ?? [])];
   if (category === "billboard90s") {
     return [...chartSongs, ...catalog.local].filter(song => song.billboard90sRank !== undefined)
