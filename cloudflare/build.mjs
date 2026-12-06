@@ -31,7 +31,9 @@ const index = [
   'import js from "./app.js.txt";', 'import css from "./app.css";',
   'import logo from "../../public/my-karaoke-party-logo.png";', 'import icon from "../../public/android-chrome-192x192.png";',
   'import horn from "../../public/sounds/buzzer.mp3";',
-  'export const assets = {"/song-catalog.json":{mime:"application/json; charset=utf-8",body:catalog},"/app.js":{mime:"text/javascript; charset=utf-8",body:js},"/app.css":{mime:"text/css; charset=utf-8",body:css},"/logo.png":{mime:"image/png",body:logo},"/icon.png":{mime:"image/png",body:icon},"/sounds/buzzer.mp3":{mime:"audio/mpeg",body:horn}};',
+  // Cat recording by Kerzoven (CC0), https://opengameart.org/content/cat-purr-meow
+  'import meow from "../../public/sounds/meow.mp3";',
+  'export const assets = {"/song-catalog.json":{mime:"application/json; charset=utf-8",body:catalog},"/app.js":{mime:"text/javascript; charset=utf-8",body:js},"/app.css":{mime:"text/css; charset=utf-8",body:css},"/logo.png":{mime:"image/png",body:logo},"/icon.png":{mime:"image/png",body:icon},"/sounds/buzzer.mp3":{mime:"audio/mpeg",body:horn},"/sounds/meow.mp3":{mime:"audio/mpeg",body:meow}};',
   'export const sourceURL = ' + JSON.stringify("https://github.com/owinberg1808/my-karaoke-party/tree/" + revision) + ';'
 ];
 await writeFile(resolve(generated,"app.js.txt"),await readFile(resolve(generated,"app.js")));

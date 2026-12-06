@@ -44,9 +44,19 @@ const SetFairQueue = z.object({
 	enabled: z.boolean(),
 });
 
-const Horn = z.object({
-	type: z.literal("horn"),
-});
+const PartySound = z.object({ type: z.enum(["horn", "meow"]) });
+const SOUND_COOLDOWN_MS = 5 * 60 * 1000;
+type Sound = z.infer<typeof PartySound>["type"];
+
+function soundStatus(until: number) {
+	return JSON.stringify({ type: "sound-cooldown", remainingMs: Math.max(0, until - Date.now()) });
+}
+
+// Standalone PartyKit clients use a browser key. The Cloudflare adapter uses its room cookie identity.
+function soundMember(conn: Party.Connection) {
+	const id = new URL(conn.uri).searchParams.get("soundMember");
+	return id && /^[a-f0-9-]{36}$/.test(id) ? id : conn.id;
+}
 
 const Message = z.union([
 	AddVideo,
@@ -55,7 +65,7 @@ const Message = z.union([
 	PostponeVideo,
 	MoveVideo,
 	SetFairQueue,
-	Horn,
+	PartySound,
 ]);
 
 type KaraokePartySettings = {
@@ -91,7 +101,27 @@ export default class Server implements Party.Server {
 			await this.room.storage.get<KaraokeParty>("karaokeParty");
 	}
 
+	async currentSoundStatus(memberId: string) {
+		const until = await this.room.storage.get<number>("sound:" + memberId);
+		return soundStatus(until ?? 0);
+	}
+
+	async playSound(type: Sound, memberId: string) {
+		const key = "sound:" + memberId;
+		const result = await this.room.storage.transaction(async tx => {
+			const prior = await tx.get<number>(key) ?? 0;
+			const now = Date.now();
+			if (prior > now) return { accepted: false, until: prior };
+			const until = now + SOUND_COOLDOWN_MS;
+			await tx.put(key, until);
+			return { accepted: true, until };
+		});
+		if (result.accepted) this.room.broadcast(JSON.stringify({ type }));
+		return soundStatus(result.until);
+	}
+
 	async onConnect(conn: Party.Connection, ctx: Party.ConnectionContext) {
+		conn.send(await this.currentSoundStatus(soundMember(conn)));
 		// A websocket just connected!
 		console.log(
 			`Connected:
@@ -108,7 +138,7 @@ export default class Server implements Party.Server {
 		console.log(`Disconnected: ${connection.id}`);
 	}
 
-	async onMessage(message: string, _sender: Party.Connection) {
+	async onMessage(message: string, sender: Party.Connection) {
 		if (!this.karaokeParty) return;
 
 		const result = Message.safeParse(JSON.parse(message));
@@ -262,9 +292,13 @@ export default class Server implements Party.Server {
 				break;
 			}
 
-			case "horn": {
-				// Just broadcast the horn event to all clients
-				this.room.broadcast(JSON.stringify({ type: "horn" }));
+			case "horn":
+			case "meow": {
+				const member = soundMember(sender);
+				const status = await this.playSound(data.type, member);
+				for (const conn of this.room.getConnections()) {
+					if (soundMember(conn) === member) conn.send(status);
+				}
 				break;
 			}
 
