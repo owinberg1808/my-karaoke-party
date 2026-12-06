@@ -27,11 +27,20 @@ try {
   assert.equal((await fetch(base)).status,200);
   const catalogResponse = await fetch(new URL("/song-catalog.json", base));
   assert.equal(catalogResponse.status, 200);
-  const {popular, local} = await catalogResponse.json();
+  const {popular, local, billboard90s} = await catalogResponse.json();
   assert.equal(popular.length, 1000);
-  const songs = [...popular, ...local];
+  const songs = [...popular, ...local, ...billboard90s];
+  assert.equal(billboard90s.length, 81);
+  const ranked = songs.filter(song => Number.isInteger(song.billboard90sRank));
+  assert.equal(ranked.length, 104);
+  assert.deepEqual([...new Set(ranked.map(song => song.billboard90sRank))].sort((a,b) => a-b), Array.from({length:100}, (_,i) => i+1));
+  assert.equal(ranked.find(song => song.billboard90sRank === 1)?.title, "One Sweet Day");
+  assert.ok(ranked.some(song => song.title === "Creep" && song.artist === "TLC"));
+  assert.ok(songs.some(song => song.title === "Creep" && song.artist === "Radiohead" && !song.billboard90sRank));
+  assert.ok(popular.find(song => song.title === "Last Christmas")?.tags.includes("xmas"));
+  assert.ok(!popular.find(song => song.title === "Smooth")?.tags.includes("xmas"));
   assert.equal(new Set(songs.map(song => JSON.stringify([song.title, song.artist]))).size, songs.length);
-  for (const tag of ["disney", "musical", "rock", "pop", "swedish", "schlager", "duets", "singalong"]) {
+  for (const tag of ["disney", "musical", "rock", "pop", "swedish", "schlager", "duets", "singalong", "xmas"]) {
     assert.ok(songs.filter(song => song.tags.includes(tag)).length > 6, tag);
   }
   assert.match(local.find(song => song.title === "Slå dig fri").query, /Frost svenska/);
