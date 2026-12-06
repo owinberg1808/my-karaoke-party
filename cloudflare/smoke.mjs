@@ -23,6 +23,17 @@ async function waitFor(client, check) {
 }
 try {
   assert.equal((await fetch(base)).status,200);
+  const catalogResponse = await fetch(new URL("/song-catalog.json", base));
+  assert.equal(catalogResponse.status, 200);
+  const {popular, local} = await catalogResponse.json();
+  assert.equal(popular.length, 1000);
+  const songs = [...popular, ...local];
+  assert.equal(new Set(songs.map(song => JSON.stringify([song.title, song.artist]))).size, songs.length);
+  for (const tag of ["disney", "musical", "rock", "pop", "swedish", "schlager", "duets", "singalong"]) {
+    assert.ok(songs.filter(song => song.tags.includes(tag)).length > 6, tag);
+  }
+  assert.match(local.find(song => song.title === "Slå dig fri").query, /Frost svenska/);
+  assert.match(popular.find(song => song.title === "Let It Go" && song.artist === "Frozen").query, /Frozen English/);
   const created = await fetch(new URL("/api/rooms",base),{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({name:"Ljudcheck"})});
   assert.equal(created.status,201);
   const cookie = created.headers.get("set-cookie").split(";")[0];

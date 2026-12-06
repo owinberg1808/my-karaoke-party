@@ -25,11 +25,13 @@ execFileSync(process.execPath,[resolve(modules,"tailwindcss/lib/cli.js"),"-c","t
 const css = await readFile(resolve(generated,"base.css"),"utf8") + "\n" + await readFile(resolve(here,"style.css"),"utf8");
 await writeFile(resolve(generated,"app.css"),css);
 const revision = execFileSync("git",["rev-parse","HEAD"],{cwd:root,encoding:"utf8"}).trim();
+await writeFile(resolve(generated,"song-catalog.txt"), await readFile(resolve(here,"song-catalog.json")));
 const index = [
+  'import catalog from "./song-catalog.txt";',
   'import js from "./app.js.txt";', 'import css from "./app.css";',
   'import logo from "../../public/my-karaoke-party-logo.png";', 'import icon from "../../public/android-chrome-192x192.png";',
   'import horn from "../../public/sounds/buzzer.mp3";',
-  'export const assets = {"/app.js":{mime:"text/javascript; charset=utf-8",body:js},"/app.css":{mime:"text/css; charset=utf-8",body:css},"/logo.png":{mime:"image/png",body:logo},"/icon.png":{mime:"image/png",body:icon},"/sounds/buzzer.mp3":{mime:"audio/mpeg",body:horn}};',
+  'export const assets = {"/song-catalog.json":{mime:"application/json; charset=utf-8",body:catalog},"/app.js":{mime:"text/javascript; charset=utf-8",body:js},"/app.css":{mime:"text/css; charset=utf-8",body:css},"/logo.png":{mime:"image/png",body:logo},"/icon.png":{mime:"image/png",body:icon},"/sounds/buzzer.mp3":{mime:"audio/mpeg",body:horn}};',
   'export const sourceURL = ' + JSON.stringify("https://github.com/owinberg1808/my-karaoke-party/tree/" + revision) + ';'
 ];
 await writeFile(resolve(generated,"app.js.txt"),await readFile(resolve(generated,"app.js")));
