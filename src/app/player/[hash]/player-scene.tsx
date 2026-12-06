@@ -23,7 +23,7 @@ import {
 import Image from "next/image";
 import type { Message, KaraokeParty } from "party";
 import usePartySocket from "partysocket/react";
-import { useState, useRef } from "react";
+import { useEffect, useState, useRef } from "react";
 import { toast } from "sonner";
 import useSound from "use-sound";
 import { EmptyPlayer } from "~/components/empty-player";
@@ -59,16 +59,22 @@ export default function PlayerScene({ party, initialPlaylist }: Props) {
   const [playHorn] = useSound("/sounds/buzzer.mp3");
   const [playMeow] = useSound("/sounds/meow.mp3");
   const [playback, setPlayback] = useState<PlaybackControl | null>(null);
+  const [guestControl, setGuestControl] = useState<boolean | null>(null);
   const fairButton = useRef<HTMLButtonElement>(null);
   const playButton = useRef<HTMLButtonElement>(null);
 
   const socket = usePartySocket({
     host: env.NEXT_PUBLIC_PARTYKIT_URL,
     room: party.hash ?? "",
-    onClose() { setNames(null); },
+    query: { mobileModes: "1" },
+    onClose() { setNames(null); setGuestControl(null); },
     onMessage(event) {
       // TODO: Improve type safety
       const eventData = JSON.parse(event.data);
+      if (eventData.type === "room-modes") setGuestControl(eventData.allowed === true);
+      if (eventData.type === "guest-transport" && guestControl === true && control?.videoId === eventData.videoId && (eventData.action === "play" || eventData.action === "pause")) {
+        control?.remote?.(eventData.action);
+      }
       if (eventData.type === "participants") setNames(eventData.names);
 
       if (eventData.type === "horn") {
@@ -93,6 +99,22 @@ export default function PlayerScene({ party, initialPlaylist }: Props) {
 
   const currentVideo = playlist.find((video) => !video.playedAt);
   const control = currentVideo && playback?.videoId === currentVideo.id ? playback : null;
+  const connected = guestControl !== null;
+  useEffect(() => {
+    if (!connected || !control) return;
+    const active = control;
+    let last = "";
+    function report() {
+      if (socket.readyState !== WebSocket.OPEN) return;
+      const sample = active.snapshot();
+      const message = JSON.stringify({ type: "host-playback", ...sample });
+      if (message !== last || sample.status === "playing") socket.send(message);
+      last = message;
+    }
+    report();
+    const timer = window.setInterval(report, 4000);
+    return () => window.clearInterval(timer);
+  }, [socket, control, connected]);
   const playLabel = control?.label ?? (currentVideo ? "Laddar…" : "Spela");
   const nextVideos = playlist.filter((video) => !video.playedAt);
 
@@ -210,6 +232,14 @@ export default function PlayerScene({ party, initialPlaylist }: Props) {
             {party.name}
           </h1>
         </div>
+        {guestControl !== null && (
+          <button type="button" role="switch" aria-label="Tillåt gäststyrning" aria-checked={guestControl}
+            className="guest-control-switch" onKeyDown={e => { if (e.key === " " || e.key.startsWith("Arrow")) e.stopPropagation(); }}
+            onClick={() => { if (socket.readyState === WebSocket.OPEN) socket.send(JSON.stringify({ type: "set-guest-control", enabled: !guestControl })); }}>
+            <span>Tillåt gäststyrning</span><strong aria-hidden>{guestControl ? "På" : "Av"}</strong>
+            <span aria-hidden className="switch-track"><i /></span>
+          </button>
+        )}
         <Participants names={names} />
         <SongSearch
           key={party.hash}

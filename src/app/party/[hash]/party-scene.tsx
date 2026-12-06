@@ -9,7 +9,7 @@ import { env } from "~/env";
 import { readLocalStorageValue, useLocalStorage } from "@mantine/hooks";
 import { Participants } from "~/components/participants";
 import { SongSearch } from "~/components/song-search";
-import { Cat, ListMusic, Megaphone } from "lucide-react";
+import { Cat, Headphones, ListMusic, Megaphone, Pause, Play, Search, SkipForward, SlidersHorizontal } from "lucide-react";
 import {
   Accordion,
   AccordionContent,
@@ -19,6 +19,10 @@ import {
 import { decode } from "html-entities";
 import { useRouter } from "next/navigation";
 
+import { ListenPlayer } from "~/components/listen-player";
+import type { RoomModes } from "~/utils/room-playback";
+
+type Mode = "Search" | "Control" | "Listen";
 type Sound = "horn" | "meow";
 
 function SoundButtons({ availableAt, onSend }: {
@@ -63,6 +67,9 @@ export function PartyScene({
   const name = guestName ?? storedName;
   const [names, setNames] = useState<string[] | null>();
   const router = useRouter();
+  const [mode, setMode] = useState<Mode>("Search");
+  const [modes, setModes] = useState<(RoomModes & { receivedAt: number }) | null>(null);
+  const [fair, setFair] = useState(initialPlaylist?.settings?.orderByFairness ?? true);
   const [soundAvailableAt, setSoundAvailableAt] = useState<number | null>(null);
 
 
@@ -96,12 +103,19 @@ export function PartyScene({
     },
     onClose() {
       setNames(null);
+      setModes(current => current && { ...current, allowed: false, hostOnline: false, playback: null });
+      setMode(current => current === "Control" ? "Search" : current);
       setSoundAvailableAt(null);
     },
     onMessage(event) {
       try {
         const eventData = JSON.parse(event.data);
 
+        if (eventData.type === "room-modes") {
+          setModes({ ...eventData, receivedAt: performance.now() });
+          if (!eventData.allowed) setMode(current => current === "Control" ? "Search" : current);
+        }
+        if (eventData.type === "settings") setFair(Boolean(eventData.settings?.orderByFairness));
         if (eventData.type === "participants") setNames(eventData.names);
 
         if (eventData.type === "sound-cooldown" && Number.isFinite(eventData.remainingMs)) {
@@ -138,9 +152,15 @@ export function PartyScene({
 
   const nextVideos = playlist.filter((video) => !video.playedAt);
   const nextVideo = nextVideos[0] ?? null;
+  const playback = modes?.playback && modes.playback.videoId === nextVideo?.id ? modes.playback : null;
+  const playing = playback?.status === "playing";
+  const sendCommand = (action: "play" | "pause" | "next" | "fair") => {
+    if (socket.readyState !== WebSocket.OPEN || !modes?.allowed || !modes.hostOnline) return;
+    socket.send(JSON.stringify({ type: "guest-command", action, videoId: nextVideo?.id, enabled: !fair }));
+  };
 
   return (
-    <>
+    <div className={modes ? "guest-modes" : undefined}>
       <div className="container mx-auto p-6 pb-16 text-center">
         <div>
           <h1 className="text-outline scroll-m-20 text-3xl font-extrabold tracking-tight lg:text-4xl">
@@ -149,14 +169,33 @@ export function PartyScene({
         </div>
 
         <Participants names={names} />
-        <div className="mt-5">
+        <div className="mt-5" hidden={mode !== "Search"}>
           <SongSearch onVideoAdded={addSong} playlist={playlist} />
         </div>
+        {mode !== "Search" && <section className="mobile-party-panel" aria-label={mode}>
+          {nextVideo && <h2>{decode(nextVideo.title)}</h2>}
+          {!modes?.hostOnline ? <p role="status">Väntar på värdskärmen.</p> : !nextVideo ? <p>Låtkön är tom.</p> : null}
+          {mode === "Control" && <div className="remote-actions">
+            <button type="button" disabled={!modes?.hostOnline || !playback || playback.status === "unavailable"}
+              onClick={() => sendCommand(playing ? "pause" : "play")}>
+              {playing ? <Pause /> : <Play />}{playing ? "Pausa på TV:n" : "Spela på TV:n"}
+            </button>
+            <button type="button" disabled={!modes?.hostOnline || !nextVideo} onClick={() => sendCommand("next")}><SkipForward />Nästa låt</button>
+            <button type="button" role="switch" aria-label="Fair mode" aria-checked={fair} disabled={!modes?.hostOnline} className="guest-control-switch" onClick={() => sendCommand("fair")}>
+              <span>Fair mode</span><strong aria-hidden>{fair ? "På" : "Av"}</strong><span aria-hidden className="switch-track"><i /></span>
+            </button>
+          </div>}
+          {mode === "Listen" && playback && playback.status !== "unavailable" && nextVideo && modes &&
+            <ListenPlayer key={nextVideo.id} playback={{ ...playback, receivedAt: modes.receivedAt }} title={decode(nextVideo.title)} />}
+          {modes?.hostOnline && nextVideo && !playback && <p role="status">Väntar på videon på TV:n.</p>}
+          {playback?.status === "unavailable" && <p role="status">Mobilstyrning av videon och Listen kräver att låten spelas i appen på TV:n.</p>}
+        </section>}
       </div>
 
+      <div hidden={mode !== "Search"}>
       <SoundButtons availableAt={soundAvailableAt} onSend={sendSound} />
 
-      <div className="fixed bottom-0 z-50 flex flex-col w-full items-center bg-primary p-2 text-primary-foreground text-white">
+      <div className="guest-queue fixed bottom-0 z-50 flex flex-col w-full items-center bg-primary p-2 text-primary-foreground text-white">
         <Accordion type="single" collapsible className="max-h-screen w-full">
           <AccordionItem value="item-1" className="border-0">
             <AccordionTrigger disabled={nextVideos.length < 2}>
@@ -178,6 +217,13 @@ export function PartyScene({
           </AccordionItem>
         </Accordion>
       </div>
-    </>
+      </div>
+      {modes && <nav aria-label="Mobilläge" className="mode-nav">
+        {(["Search", ...(modes.allowed ? ["Control"] : []), "Listen"] as Mode[]).map(item => {
+          const Icon = item === "Search" ? Search : item === "Control" ? SlidersHorizontal : Headphones;
+          return <button type="button" key={item} aria-current={mode === item ? "page" : undefined} onClick={() => setMode(item)}><Icon aria-hidden />{item}</button>;
+        })}
+      </nav>}
+    </div>
   );
 }
